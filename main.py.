@@ -1,29 +1,100 @@
-closes = [float(candle[4]) for candle in candles]
-volumes = [float(candle[5]) for candle in candles]
 
-previous = closes[-2]
-current = closes[-1]
-change = (current - previous) / previous * 100
+import os
+import requests
+from datetime import datetime, timezone
 
-short_average = sum(closes[-5:]) / 5
-long_average = sum(closes[-15:]) / 15
+COINBASE_URL = "https://api.exchange.coinbase.com"
+TELEGRAM_URL = "https://api.telegram.org"
 
-if current > short_average > long_average and change > 0:
-    signal = "UP"
-    confidence = 60
-elif current < short_average < long_average and change < 0:
-    signal = "DOWN"
-    confidence = 60
-else:
-    signal = "NO TRADE"
-    confidence = 50
 
-return {
-    "time_utc": datetime.now(timezone.utc).isoformat(),
-    "bitcoin_price": round(current, 2),
-    "one_minute_change_percent": round(change, 4),
-    "signal": signal,
-    "estimated_confidence": confidence,
-    "volume": round(volumes[-1], 4),
-    "note": "Experimental indicator, not a validated win probability."
-}
+def get_bitcoin_signal():
+    url = f"{COINBASE_URL}/products/BTC-USD/candles"
+
+    response = requests.get(
+        url,
+        params={"granularity": 300},
+        timeout=20
+    )
+    response.raise_for_status()
+
+    candles = sorted(response.json(), key=lambda c: c[0])
+
+    if len(candles) < 16:
+        raise RuntimeError("Not enough Bitcoin price data.")
+
+    closes = [float(c[4]) for c in candles]
+    current = closes[-1]
+    previous = closes[-2]
+
+    change = (current - previous) / previous * 100
+
+    short_average = sum(closes[-5:]) / 5
+    long_average = sum(closes[-15:]) / 15
+
+    if current > short_average > long_average and change > 0:
+        signal = "UP"
+    elif current < short_average < long_average and change < 0:
+        signal = "DOWN"
+    else:
+        signal = "NO TRADE"
+
+    return (
+        f"Bitcoin 5-Minute Signal\n\n"
+        f"Signal: {signal}\n"
+        f"BTC Price: ${current:,.2f}\n"
+        f"Last 5-minute change: {change:.4f}%\n"
+        f"Short average: ${short_average:,.2f}\n"
+        f"Long average: ${long_average:,.2f}\n"
+        f"Updated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}\n\n"
+        f"Experimental indicator only. Not a guaranteed prediction."
+    )
+
+
+def send_telegram(message):
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+
+    if not token:
+        raise RuntimeError("Telegram token secret is missing.")
+
+    # Find the chat that has contacted the bot.
+    updates_url = f"{TELEGRAM_URL}/bot{token}/getUpdates"
+    updates_response = requests.get(updates_url, timeout=20)
+    updates_response.raise_for_status()
+
+    updates = updates_response.json()
+
+    if not updates.get("ok"):
+        raise RuntimeError("Telegram could not retrieve updates.")
+
+    chat_id = None
+
+    for update in reversed(updates.get("result", [])):
+        msg = update.get("message", {})
+        if msg.get("chat"):
+            chat_id = msg["chat"]["id"]
+            break
+
+    if chat_id is None:
+        raise RuntimeError(
+            "No Telegram chat found. Open your bot in Telegram "
+            "and send /start, then run the workflow again."
+        )
+
+    send_url = f"{TELEGRAM_URL}/bot{token}/sendMessage"
+
+    result = requests.post(
+        send_url,
+        json={"chat_id": chat_id, "text": message},
+        timeout=20
+    )
+    result.raise_for_status()
+
+    if not result.json().get("ok"):
+        raise RuntimeError("Telegram message was not sent.")
+
+
+if __name__ == "__main__":
+    signal_message = get_bitcoin_signal()
+    print(signal_message)
+    send_telegram(signal_message)
+    print("Telegram message sent successfully.")
