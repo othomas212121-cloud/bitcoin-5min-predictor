@@ -1,3 +1,4 @@
+
 name: Bitcoin 5-Minute Bot
 
 on:
@@ -20,4 +21,5 @@ jobs:
       - name: Run prediction
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py
