@@ -1,103 +1,219 @@
 
 import os
+import time
 import requests
-from datetime import datetime, timezone
 
-TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+COINBASE_URL = "https://api.exchange.coinbase.com"
+TELEGRAM_URL = "https://api.telegram.org"
 
-COINBASE_URL = (
-    "https://api.exchange.coinbase.com/products/"
-    "BTC-USD/candles?granularity=300"
-)
-
-def get_price_data():
-    response = requests.get(COINBASE_URL, timeout=15)
+def get_candles():
+    url = f"{COINBASE_URL}/products/BTC-USD/candles"
+    response = requests.get(
+        url,
+        params={"granularity": 300},
+        timeout=20
+    )
     response.raise_for_status()
 
-    candles = sorted(response.json(), key=lambda x: x[0])
+    now = int(time.time())
+    candles = response.json()
 
-    # Exclude the currently forming 5-minute candle
-    current_bucket = int(datetime.now(timezone.utc).timestamp()) // 300 * 300
-    candles = [c for c in candles if c[0] < current_bucket]
+    # Coinbase format: time, low, high, open, close, volume
+    candles = sorted(candles, key=lambda x: x[0])
 
-    if len(candles) < 30:
+    # Keep only fully completed 5-minute candles
+    candles = [
+        c for c in candles
+        if int(c[0]) + 300 <= now
+    ]
+
+    if len(candles) < 60:
         raise ValueError("Not enough completed candles")
 
-    return [float(c[4]) for c in candles[-30:]]
+    return candles
 
-def analyze(prices):
-    recent = prices[-21:]
+def ema(values, period):
+    multiplier = 2 / (period + 1)
+    result = values[0]
 
-    short_ema = sum(recent[-9:]) / 9
-    long_ema = sum(recent[-21:]) / 21
-
-    changes = [
-        prices[i] - prices[i - 1]
-        for i in range(len(prices) - 14, len(prices))
-    ]
-
-    gains = sum(max(x, 0) for x in changes) / 14
-    losses = sum(max(-x, 0) for x in changes) / 14
-
-    if losses == 0:
-        rsi = 100
-    else:
-        rsi = 100 - (100 / (1 + gains / losses))
-
-    if short_ema > long_ema and rsi > 52:
-        signal = "UP"
-    elif short_ema < long_ema and rsi < 48:
-        signal = "DOWN"
-    else:
-        signal = "NO SIGNAL"
-
-    return signal, rsi, prices[-1]
-
-def send_telegram(message):
-    updates = requests.get(
-        f"https://api.telegram.org/bot{TOKEN}/getUpdates",
-        timeout=15
-    )
-    updates.raise_for_status()
-
-    results = updates.json().get("result", [])
-
-    chats = [
-        update["message"]["chat"]["id"]
-        for update in results
-        if update.get("message")
-        and update["message"].get("text", "").startswith("/start")
-    ]
-
-    if not chats:
-        raise ValueError(
-            "Open your Telegram bot and send /start first"
+    for value in values[1:]:
+        result = (value * multiplier) + (
+            result * (1 - multiplier)
         )
 
-    chat_id = chats[-1]
+    return result
 
-    response = requests.post(
-        f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-        json={"chat_id": chat_id, "text": message},
-        timeout=15
+def calculate_rsi(values, period=14):
+    changes = [
+        values[i] - values[i - 1]
+        for i in range(1, len(values))
+    ]
+
+    recent = changes[-period:]
+    gains = [max(x, 0) for x in recent]
+    losses = [max(-x, 0) for x in recent]
+
+    avg_gain = sum(gains) / period
+    avg_loss = sum(losses) / period
+
+    if avg_loss == 0:
+        return 100 if avg_gain > 0 else 50
+
+    rs = avg_gain / avg_loss
+    return 100 - (100 / (1 + rs))
+
+def analyze():
+    candles = get_candles()
+
+    closes = [float(c[4]) for c in candles]
+    volumes = [float(c[5]) for c in candles]
+
+    price = closes[-1]
+
+    ema9 = ema(closes[-40:], 9)
+    ema21 = ema(closes[-80:], 21)
+
+    # MACD using 12 and 26 period EMAs
+    fast = ema(closes[-60:], 12)
+    slow = ema(closes[-60:], 26)
+    macd = fast - slow
+
+    macd_values = []
+    for i in range(35, len(closes)):
+        sample = closes[:i + 1]
+        macd_values.append(
+            ema(sample[-35:], 12) -
+            ema(sample[-35:], 26)
+        )
+
+    signal_line = ema(macd_values[-9:], 9)
+    histogram = macd - signal_line
+
+    rsi = calculate_rsi(closes)
+
+    average_volume = sum(volumes[-21:-1]) / 20
+    volume_ratio = (
+        volumes[-1] / average_volume
+        if average_volume > 0 else 0
     )
-    response.raise_for_status()
 
-def main():
-    prices = get_price_data()
-    signal, rsi, price = analyze(prices)
+    score = 0
+    reasons = []
+
+    if ema9 > ema21:
+        score += 1
+        reasons.append("EMA bullish")
+    else:
+        score -= 1
+        reasons.append("EMA bearish")
+
+    if histogram > 0:
+        score += 1
+        reasons.append("MACD bullish")
+    else:
+        score -= 1
+        reasons.append("MACD bearish")
+
+    if 50 < rsi < 70:
+        score += 1
+        reasons.append("RSI bullish")
+    elif 30 < rsi < 50:
+        score -= 1
+        reasons.append("RSI bearish")
+    else:
+        reasons.append("RSI extreme")
+
+    if closes[-1] > closes[-2]:
+        score += 1
+        reasons.append("Price rising")
+    else:
+        score -= 1
+        reasons.append("Price falling")
+
+    if volume_ratio >= 1.2:
+        reasons.append("Volume confirmed")
+    else:
+        reasons.append("Weak volume confirmation")
+
+    if score >= 3 and volume_ratio >= 1.2:
+        signal = "UP"
+    elif score <= -3 and volume_ratio >= 1.2:
+        signal = "DOWN"
+    else:
+        signal = "NO TRADE"
 
     message = (
         "₿ BITCOIN 5-MINUTE SIGNAL\n\n"
         f"Signal: {signal}\n"
         f"BTC Price: ${price:,.2f}\n"
-        f"RSI: {rsi:.1f}\n\n"
+        f"RSI: {rsi:.1f}\n"
+        f"EMA 9: ${ema9:,.2f}\n"
+        f"EMA 21: ${ema21:,.2f}\n"
+        f"MACD Histogram: {histogram:.4f}\n"
+        f"Volume Ratio: {volume_ratio:.2f}x\n"
+        f"Indicator Score: {score}/4\n\n"
+        "Analysis: " + ", ".join(reasons) + "\n\n"
         "Based on completed 5-minute candles.\n"
-        "Not a guaranteed prediction."
+        "Experimental signal, not guaranteed."
     )
 
-    send_telegram(message)
+    return message
+
+def send_telegram(message):
+    token = os.environ.get(
+        "TELEGRAM_BOT_TOKEN", ""
+    ).strip()
+
+    if not token:
+        raise ValueError("Missing Telegram token")
+
+    base = f"{TELEGRAM_URL}/bot{token}"
+
+    updates = requests.get(
+        f"{base}/getUpdates",
+        timeout=20
+    )
+    updates.raise_for_status()
+
+    data = updates.json()
+
+    if not data.get("ok"):
+        raise ValueError("Telegram could not read updates")
+
+    chat_id = None
+
+    for update in reversed(data.get("result", [])):
+        msg = (
+            update.get("message")
+            or update.get("edited_message")
+        )
+        if msg and msg.get("chat"):
+            chat_id = msg["chat"]["id"]
+            break
+
+    if chat_id is None:
+        raise ValueError(
+            "Open your Telegram bot and send /start first"
+        )
+
+    response = requests.post(
+        f"{base}/sendMessage",
+        data={
+            "chat_id": chat_id,
+            "text": message
+        },
+        timeout=20
+    )
+    response.raise_for_status()
+
+    if not response.json().get("ok"):
+        raise ValueError("Telegram failed to send message")
+
+def main():
+    message = analyze()
     print(message)
+    send_telegram(message)
+    print("Telegram signal sent successfully!")
 
 if __name__ == "__main__":
     main()
