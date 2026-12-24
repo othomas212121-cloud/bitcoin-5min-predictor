@@ -8,7 +8,8 @@ TELEGRAM_URL = "https://api.telegram.org"
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
-
+print("Telegram token loaded:", bool(TOKEN))
+print("Telegram chat ID loaded:", bool(CHAT_ID))
 
 def get_candles():
     url = f"{COINBASE_URL}/products/BTC-USD/candles"
