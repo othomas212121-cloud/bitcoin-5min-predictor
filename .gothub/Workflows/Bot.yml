@@ -22,4 +22,6 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python main.py
+        run: |
+          python -u -c "import os; print('TOKEN:', bool(os.getenv('TELEGRAM_BOT_TOKEN'))); print('CHAT ID:', bool(os.getenv('TELEGRAM_CHAT_ID')))"
+          python -u main.py
