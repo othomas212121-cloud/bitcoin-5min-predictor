@@ -44,4 +44,4 @@ jobs:
           git diff --cached --quiet || git commit -m "Update Bitcoin prediction history"
           git fetch origin main
           git rebase origin/main
-          got push
+          git push
