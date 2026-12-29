@@ -35,7 +35,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python main.py
 
-      - 
+      
       - name: Save prediction history
         if: always()
         run: |
@@ -48,5 +48,6 @@ jobs:
             git commit -m "Update Bitcoin prediction history"
           fi
 
-          git pull --rebase -X theirs origin main
+          git fetch origin main
+          git merge --no-edit -X ours origin/main
           git push
