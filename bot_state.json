@@ -1,5 +1,14 @@
 {
-  "pending": [],
+  "pending": [
+    {
+      "direction": "DOWN",
+      "strength": "MODERATE",
+      "price": 48028.7,
+      "candle_time": 1798602300,
+      "target_time": 1798602600,
+      "result": "PENDING"
+    }
+  ],
   "history": [
     {
       "direction": "UP",
@@ -752,5 +761,5 @@
       "close_price": 48157.27
     }
   ],
-  "last_candle": 1798599300
+  "last_candle": 1798602300
 }
