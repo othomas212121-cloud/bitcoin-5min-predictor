@@ -2,10 +2,10 @@
   "pending": [
     {
       "direction": "UP",
-      "strength": "STRONG",
-      "price": 51363.71,
-      "candle_time": 1798692600,
-      "target_time": 1798692900,
+      "strength": "MODERATE",
+      "price": 51223.59,
+      "candle_time": 1798695600,
+      "target_time": 1798695900,
       "result": "PENDING"
     }
   ],
@@ -959,7 +959,17 @@
       "result": "WIN",
       "actual": "UP",
       "close_price": 51201.58
+    },
+    {
+      "direction": "UP",
+      "strength": "STRONG",
+      "price": 51363.71,
+      "candle_time": 1798692600,
+      "target_time": 1798692900,
+      "result": "LOSS",
+      "actual": "DOWN",
+      "close_price": 51296.59
     }
   ],
-  "last_candle": 1798692600
+  "last_candle": 1798695600
 }
