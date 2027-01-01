@@ -3,9 +3,9 @@
     {
       "direction": "DOWN",
       "strength": "MODERATE",
-      "price": 47453.55,
-      "candle_time": 1798844400,
-      "target_time": 1798844700,
+      "price": 47190.77,
+      "candle_time": 1798846500,
+      "target_time": 1798846800,
       "result": "PENDING"
     }
   ],
@@ -1309,7 +1309,17 @@
       "result": "LOSS",
       "actual": "UP",
       "close_price": 47785.26
+    },
+    {
+      "direction": "DOWN",
+      "strength": "MODERATE",
+      "price": 47453.55,
+      "candle_time": 1798844400,
+      "target_time": 1798844700,
+      "result": "WIN",
+      "actual": "DOWN",
+      "close_price": 47294.62
     }
   ],
-  "last_candle": 1798844400
+  "last_candle": 1798846500
 }
